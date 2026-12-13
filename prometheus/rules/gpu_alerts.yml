@@ -1,0 +1,65 @@
+# GPU alert rules for metrics exported by NVIDIA dcgm-exporter.
+# Labels such as gpu, UUID, Hostname, and modelName come from the exporter.
+
+groups:
+  - name: gpu-health
+    rules:
+      - alert: NvidiaGpuXidError
+        expr: DCGM_FI_DEV_XID_ERRORS > 0
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Xid error on GPU {{ $labels.gpu }} ({{ $labels.Hostname }})"
+          description: "DCGM reports Xid error {{ $value }} on GPU {{ $labels.gpu }} ({{ $labels.modelName }}). Check dmesg or the kernel log on the host for details."
+
+      - alert: NvidiaGpuEccUncorrectableErrors
+        expr: increase(DCGM_FI_DEV_ECC_DBE_VOL_TOTAL[5m]) > 0
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Uncorrectable ECC errors on GPU {{ $labels.gpu }} ({{ $labels.Hostname }})"
+          description: "{{ $value }} new double-bit volatile ECC errors in the last 5 minutes on GPU {{ $labels.gpu }}. Plan a drain and run DCGM diagnostics."
+
+      - alert: NvidiaGpuHighTemperature
+        expr: DCGM_FI_DEV_GPU_TEMP > 85
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High temperature on GPU {{ $labels.gpu }} ({{ $labels.Hostname }})"
+          description: "GPU {{ $labels.gpu }} has been above 85 C for 5 minutes (current {{ $value }} C). Check airflow, fans, and ambient temperature."
+
+      # DCGM_FI_DEV_CLOCK_THROTTLE_REASONS is a bitmask. Bit 0 (value 1) means the
+      # GPU is idle, which is not a problem. Any other bit set means the clocks are
+      # being limited for power, thermal, or hardware reasons. PromQL has no bitwise
+      # AND, so the expression below compares against the possible values instead.
+      - alert: NvidiaGpuPowerThrottling
+        expr: (DCGM_FI_DEV_CLOCK_THROTTLE_REASONS > 1) unless (DCGM_FI_DEV_CLOCK_THROTTLE_REASONS == 2)
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Clock throttling on GPU {{ $labels.gpu }} ({{ $labels.Hostname }})"
+          description: "GPU {{ $labels.gpu }} has reported clock throttle reasons (bitmask {{ $value }}) for 10 minutes. Check power limits, cooling, and power brake events."
+
+      - alert: NvidiaGpuIdleAllocation
+        expr: (DCGM_FI_DEV_GPU_UTIL < 5) and on (Hostname, gpu) (DCGM_FI_DEV_FB_USED > 1024)
+        for: 30m
+        labels:
+          severity: info
+        annotations:
+          summary: "GPU {{ $labels.gpu }} on {{ $labels.Hostname }} allocated but idle"
+          description: "GPU {{ $labels.gpu }} has more than 1 GiB of framebuffer memory in use but SM utilization under 5 percent for 30 minutes. The job holding it may be stalled or waiting on data."
+
+  - name: monitoring-health
+    rules:
+      - alert: DcgmExporterDown
+        expr: up{job="dcgm-exporter"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "DCGM exporter {{ $labels.instance }} is down"
+          description: "Prometheus has not been able to scrape {{ $labels.instance }} for 2 minutes. GPU metrics and alerts for this host are not current."

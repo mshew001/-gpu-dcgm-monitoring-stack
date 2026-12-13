@@ -1,0 +1,46 @@
+# Baseline Alertmanager config. Replace the placeholder receivers with a real
+# Slack webhook URL, email relay, or internal webhook before relying on it.
+
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: default-webhook
+  group_by: ["alertname", "Hostname"]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    - receiver: critical-notifications
+      matchers:
+        - severity="critical"
+      repeat_interval: 1h
+    - receiver: "null"
+      matchers:
+        - severity="info"
+
+receivers:
+  - name: default-webhook
+    webhook_configs:
+      - url: "http://alert-webhook.example.internal/alerts"
+        send_resolved: true
+
+  - name: critical-notifications
+    webhook_configs:
+      - url: "http://alert-webhook.example.internal/critical"
+        send_resolved: true
+    # Uncomment and set a real webhook URL to send critical alerts to Slack.
+    # slack_configs:
+    #   - api_url: "https://hooks.slack.com/services/REPLACE/ME/PLACEHOLDER"
+    #     channel: "#gpu-alerts"
+    #     send_resolved: true
+
+  - name: "null"
+
+inhibit_rules:
+  # If the exporter is down, hide per-GPU alerts from that host's instance.
+  - source_matchers:
+      - alertname="DcgmExporterDown"
+    target_matchers:
+      - severity=~"warning|info"
+    equal: ["instance"]
